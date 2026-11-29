@@ -1,3 +1,5 @@
+> **Superseded 29 Nov 2026.** The site now uses the Instrument identity (black ground, bone type, Barlow Condensed, IBM Plex Sans and Mono, lining green for rules). `scripts/theme_audit.mjs` holds the current rules. The notes below describe the earlier white studio theme and are kept as history until this file is rewritten.
+
 # The brand on the site
 
 The full theme lives in the brand folder (`THEME.md`, `theme.json`, `theme.css`, fonts, `logo.svg`). Read `THEME.md` there before designing anything new. `site.css` already carries the same tokens as `--ar-*` variables; use those on pages.

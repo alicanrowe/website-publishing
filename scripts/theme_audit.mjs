@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Site-wide brand theme audit for the owner's site.
+// Site-wide identity audit for the owner's site (Instrument, 29 Nov 2026; the white-theme rules are in git history).
 // Builds the site, opens EVERY page at desktop (1440) and phone (390), reads the computed style of
 // everything on screen and lists what doesn't match the brand theme (references/brand-on-the-web.md).
 // lint_page.py reads the page source; this reads what the browser actually draws, so it also catches
@@ -86,7 +86,7 @@ for (const [name, w] of [['desktop', 1440], ['phone', 390]]) for (const pg of pa
     for (const e of document.querySelectorAll('body *')) {
       const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
       const r = e.getBoundingClientRect(); if (!r.width && !r.height) continue;
-      if (e.closest('iframe,[data-theme-exempt]') || (ex && e.matches(ex))) continue;
+      if (e.closest('iframe,[data-theme-exempt],main.ar-keep') || (ex && e.matches(ex))) continue;
       if ([...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
         o.text.push({ el: d(e), fam: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), w: cs.fontWeight, fs: parseFloat(cs.fontSize),
           col: e instanceof SVGElement ? cs.fill : cs.color, bg: (() => { let x = e; while (x && x !== document.body) { const b = getComputedStyle(x).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; x = x.parentElement; } return null; })() });
@@ -105,36 +105,46 @@ for (const [name, w] of [['desktop', 1440], ['phone', 390]]) for (const pg of pa
 await browser.close(); server.close();
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(raw, null, 1));
 
-// ---- rules (from brand/THEME.md and references/brand-on-the-web.md) ----
+// ---- rules: Instrument identity (tokens v2026-11-29.1, approved by alican 29 Nov 2026; replaces the white studio theme) ----
+// Ground #090c0e, bone/white/slate type, state colours (green text cut, flash blue, flash gold), IKIYA lining green
+// #1D847E for rules and fills only. Fonts: Barlow Condensed (display), IBM Plex Mono (data, labels), IBM Plex Sans (text).
+// Protected pages (site.json "keep_look": Fawn Orchard, K) keep their own look inside main.ar-keep and are not audited there.
 const rgb = c => { const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(c || ''); return m ? m.slice(1).map(Number) : null; };
-const okInk = c => { const v = rgb(c); if (!v) return /^url/.test(c); const [r, g, b] = v;
-  return (r === g && g === b && (r < 30 || r === 255)) || (r === 71 && g === 37 && b === 37) || (r === 20 && g === 18 && b === 16); };
-const okBg = c => { const v = rgb(c); if (!v) return true; const [r, g, b, al = 1] = v;
-  return al < 0.06 || Math.min(r, g, b) >= 228; };  // white, #F3F3F3 image fill, the home page's pale cyc
+const TOKENS = [[47, 167, 159], [111, 166, 214], [201, 171, 92]];  // green text cut, flash blue, flash gold
+const isTok = (r, g, b) => TOKENS.some(t => t[0] === r && t[1] === g && t[2] === b);
+const lightInk = c => { const v = rgb(c); if (!v) return /^url/.test(c); const [r, g, b] = v;
+  return (Math.min(r, g, b) >= 110 && Math.max(r, g, b) - Math.min(r, g, b) <= 24) || isTok(r, g, b); };  // bone, white, slate and their alphas
+const darkInk = c => { const v = rgb(c); if (!v) return false; const [r, g, b] = v; return Math.max(r, g, b) <= 60; };
+const darkBg = c => { const v = rgb(c); if (!v) return true; const [r, g, b, al = 1] = v; return al < 0.06 || Math.max(r, g, b) <= 48; };  // ground, panel, hairline fills
+const lightBg = c => { const v = rgb(c); if (!v) return false; const [r, g, b, al = 1] = v; return al >= 0.06 && Math.min(r, g, b) >= 200; };  // a white render plate or drawing sheet
 const rows = {}; let fails = 0;
 // group repeats by rule + element tag/class, keep the first text as the example
 const add = (pg, lvl, msg) => { const k = `${lvl} ${msg.replace(/ "[^"]*"$/, '')}`; (rows[pg] ||= new Map()); if (lvl === 'FAIL' && !rows[pg].has(k)) fails++; rows[pg].set(k, (rows[pg].get(k) || 0) + 1); };
 const headers = {}, hstyle = {};
+const FONTS = ['Barlow Condensed', 'IBM Plex Mono', 'IBM Plex Sans'];
 for (const [key, o] of Object.entries(raw)) {
   const [pg, view] = key.split(' ');
   const allow = Object.entries(ALLOW).find(([p]) => pg.startsWith(p))?.[1] || {};
-  if (!okBg(o.page)) add(pg, 'FAIL', `page background ${o.page} (brand: white)`);
+  const pb = rgb(o.page);
+  if (!pb || pb[0] !== 9 || pb[1] !== 12 || pb[2] !== 14) add(pg, 'FAIL', `page background ${o.page} (identity: ground #090c0e)`);
   if (o.header) {
     (headers[view] ||= {})[pg] = `${o.nav.join(' | ')} :: logo at ${o.header.logoX}%`;
     (hstyle[view] ||= {})[pg] = `nav ${o.header.nav}`;
   }
   for (const t of o.text) {
-    if (!['Newsreader', 'IBM Plex Mono'].includes(t.fam) && !(allow.fonts || []).includes(t.fam)) add(pg, 'FAIL', `font ${t.fam}: ${t.el}`);
-    if (t.fam === 'Newsreader' && !['200', '300'].includes(t.w)) add(pg, 'WARN', `Newsreader ${t.w} asked for (only the 200/300 cuts load, so it draws 300; set 200/300): ${t.el}`);
+    if (!FONTS.includes(t.fam) && !(allow.fonts || []).includes(t.fam)) add(pg, 'FAIL', `font ${t.fam}: ${t.el}`);
     // SVG text sizes are in drawing units, so SVG labels are skipped
-    if (t.fam === 'IBM Plex Mono' && t.fs > 12.5 && !/^(text|tspan)/.test(t.el)) add(pg, 'FAIL', `Plex Mono at ${t.fs}px (brand: mono only for small credits, numbers and dimensions; body text is Newsreader): ${t.el}`);
+    if (t.fam === 'IBM Plex Mono' && t.fs > 13 && !/^(text|tspan)/.test(t.el)) add(pg, 'FAIL', `Plex Mono at ${t.fs}px (identity: mono is for data and labels, 13px at most; reading text is Plex Sans): ${t.el}`);
     const drawingRed = t.col === 'rgb(150, 40, 28)' && /^(text|tspan)/.test(t.el);  // dimension red on SVG drawings
-    if (!okInk(t.col) && !drawingRed && !(allow.darkHeader && /^a\b/.test(t.el) && /^rgba?\(255, 2[45]\d/.test(t.col))) add(pg, 'FAIL', `text colour ${t.col} (brand: grey ink, nav mauve): ${t.el}`);
-    // the studio specimen tag (brand THEME.md "Studio accent"): white type on the accent green #1D847E is allowed
-    const studioChip = t.bg === 'rgb(29, 132, 126)' && t.col === 'rgb(255, 255, 255)';
-    if (t.bg && !okBg(t.bg) && !studioChip && !(allow.darkHeader && /^(a|header)/.test(t.el))) add(pg, 'FAIL', `text on a coloured plate ${t.bg}: ${t.el}`);
+    const onLight = t.bg && lightBg(t.bg);
+    if (onLight) { if (!darkInk(t.col) && !drawingRed) add(pg, 'FAIL', `text colour ${t.col} on a light plate (needs dark ink there): ${t.el}`); }
+    else {
+      if (!lightInk(t.col) && !drawingRed) add(pg, 'FAIL', `text colour ${t.col} (identity: bone, white, slate or a state colour; lining green is never text): ${t.el}`);
+      const greenFill = t.bg === 'rgb(29, 132, 126)' && lightInk(t.col);
+      if (t.bg && !darkBg(t.bg) && !greenFill) add(pg, 'FAIL', `text on a coloured plate ${t.bg}: ${t.el}`);
+    }
   }
-  for (const b of o.boxes) add(pg, 'WARN', b);
+  for (const b of o.boxes) if (!/^boxed/.test(b)) add(pg, 'WARN', b);  // ruled cells are part of the identity; radius, shadow and gradient are not
 }
 // shared header: every page puts the same nav words in the same places as the home page (the owner's rule:
 // buttons never jump sides between pages), with the same type. Positions are compared to "/" when it was audited.

@@ -82,21 +82,33 @@ def grain_bend(V, F, VF, f, t, length):
 
 
 def bake_fidelity(prims, lam, n=3000, seed=0):
-    """Texture vs solid wood re-evaluated at random surface points: (median abs diff, luminance correlation)."""
+    """Texture vs solid wood re-evaluated at random surface points: (median abs diff, luminance correlation).
+
+    The bake stores the wood point-sampled at texel centres, so each sample is snapped to the centre of the texel
+    it reads and the 3D wood is evaluated at that same surface point. Comparing a texel with the wood up to half a
+    texel away instead decorrelates fine figure, which failed low-contrast parts (spread ~0.03) on noise alone."""
     rng = np.random.default_rng(seed); cs, ts = [], []
     for T, g in prims:
         img = np.asarray(g.visual.material.baseColorTexture.convert('RGB'), float) / 255; H, W = img.shape[:2]
         A = g.area_faces; k = max(200, int(n * A.sum() / sum(gg.area_faces.sum() for _, gg in prims)))
         f = rng.choice(len(A), k, p=A / A.sum()); r = rng.random((k, 2)); fl = r.sum(1) > 1; r[fl] = 1 - r[fl]
         b = np.c_[1 - r.sum(1), r]; Fc = g.faces[f]
-        P = (b[:, :, None] * g.vertices[Fc]).sum(1); Nn = (b[:, :, None] * g.vertex_normals[Fc]).sum(1)
-        UV = (b[:, :, None] * np.asarray(g.visual.uv)[Fc]).sum(1)
+        uvF = np.asarray(g.visual.uv)[Fc]; UV = (b[:, :, None] * uvF).sum(1)
+        # trimesh flips glTF V on load: texel (x, y) = (u W, (1 - v) H); snap to its centre and re-solve barycentrics
+        pxF = np.stack([uvF[..., 0] % 1 * W, (1 - uvF[..., 1]) * H], -1)
+        ix = np.clip((UV[:, 0] % 1 * W).astype(int), 0, W - 1); iy = np.clip(((1 - UV[:, 1]) * H).astype(int), 0, H - 1)
+        q = np.stack([ix + 0.5, iy + 0.5], 1)
+        v0, v1, v2 = pxF[:, 1] - pxF[:, 0], pxF[:, 2] - pxF[:, 0], q - pxF[:, 0]
+        den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]; ok = np.abs(den) > 1e-9; den = np.where(ok, den, 1)
+        l1 = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den; l2 = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
+        l1, l2 = np.clip(l1, 0, 1), np.clip(l2, 0, 1); sm = np.maximum(l1 + l2, 1); l1, l2 = l1 / sm, l2 / sm
+        bt = np.where(ok[:, None], np.c_[1 - l1 - l2, l1, l2], b)
+        P = (bt[:, :, None] * g.vertices[Fc]).sum(1); Nn = (bt[:, :, None] * g.vertex_normals[Fc]).sum(1)
         Pw = trimesh.transform_points(P, T); Nw = Nn @ T[:3, :3].T
         u = lam.get('units_in', 0.0254)
         Pm = np.stack([Pw[:, 0], -Pw[:, 2], Pw[:, 1]], 1) / u; Nm = np.stack([Nw[:, 0], -Nw[:, 2], Nw[:, 1]], 1)
         cs.append(wood_color(Pm, Nm, lam, lam.get('species', 'walnut')))
-        # trimesh flips glTF V on load
-        ts.append(img[np.clip(((1 - UV[:, 1]) * H).astype(int), 0, H - 1), np.clip((UV[:, 0] % 1 * W).astype(int), 0, W - 1)])
+        ts.append(img[iy, ix])
     c, t = np.vstack(cs), np.vstack(ts)
     print(f'      (3D wood luminance spread {c.mean(1).std():.3f}, texture {t.mean(1).std():.3f})')
     return float(np.median(np.abs(c - t))), float(np.corrcoef(c.mean(1), t.mean(1))[0, 1])

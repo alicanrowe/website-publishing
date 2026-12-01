@@ -29,6 +29,7 @@ const live = opt('--live', '');  // e.g. https://the owner's site : audit the pu
 
 // Known, approved exceptions: page url prefix -> what is allowed there and why.
 const ALLOW = {
+  '/deixis': { exempt: '.lc-board,.lc-board *', why: 'same page as /fairy-ring under its new name (29 Nov 2026): drawn Quest app screens are illustrations, not page chrome' },
   '/fairy-ring': { exempt: '.lc-board,.lc-board *', why: 'drawn Quest app screens (dark boards, coloured buttons) are illustrations, not page chrome' },
 };
 
@@ -107,9 +108,9 @@ if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(raw, null, 1));
 
 // ---- rules: Instrument identity (tokens v2026-11-29.1, approved by alican 29 Nov 2026; replaces the white studio theme) ----
 // Ground #090c0e, bone/white/slate type, state colours (green text cut, flash blue, flash gold), IKIYA lining green
-// #1D847E for rules and fills only. Fonts: Barlow Condensed (display), IBM Plex Mono (data, labels), IBM Plex Sans (text).
+// #1D847E for rules and fills only. Fonts: Archivo (titles heavy and tight, text regular), IBM Plex Mono (data, labels).
 // Protected pages (site.json "keep_look": Fawn Orchard, K) keep their own look inside main.ar-keep and are not audited there.
-const rgb = c => { const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(c || ''); return m ? m.slice(1).map(Number) : null; };
+const rgb = c => { const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(c || ''); return m ? m.slice(1).filter(x => x !== undefined).map(Number) : null; };  // an opaque rgb() has no alpha group: dropping it lets alpha default to 1 (it was NaN, so an opaque light plate was never seen as light)
 const TOKENS = [[47, 167, 159], [111, 166, 214], [201, 171, 92]];  // green text cut, flash blue, flash gold
 const isTok = (r, g, b) => TOKENS.some(t => t[0] === r && t[1] === g && t[2] === b);
 const lightInk = c => { const v = rgb(c); if (!v) return /^url/.test(c); const [r, g, b] = v;
@@ -117,24 +118,37 @@ const lightInk = c => { const v = rgb(c); if (!v) return /^url/.test(c); const [
 const darkInk = c => { const v = rgb(c); if (!v) return false; const [r, g, b] = v; return Math.max(r, g, b) <= 60; };
 const darkBg = c => { const v = rgb(c); if (!v) return true; const [r, g, b, al = 1] = v; return al < 0.06 || Math.max(r, g, b) <= 48; };  // ground, panel, hairline fills
 const lightBg = c => { const v = rgb(c); if (!v) return false; const [r, g, b, al = 1] = v; return al >= 0.06 && Math.min(r, g, b) >= 200; };  // a white render plate or drawing sheet
+// Editorial direction (alican, 1 Dec 2026): the home page, its two case studies and the index. Same rules, different tokens:
+// Inter Tight for reading text, ground #0b0b0b, off-white and charcoal plates. Approved in the homepage thread on 1 Dec 2026
+// ("The typography, weights, palette and mobile typography are approved", 8:22 AM ET) and applied to the gate on his decision
+// card of 9:44 AM ET ("Update the gate to the new look"). Every other page stays on the Instrument tokens above.
+const EDITORIAL = ['/', '/phlasma-studio', '/organon', '/index'];
+const PROFILES = {
+  instrument: { name: 'identity', fonts: ['Archivo', 'IBM Plex Mono'], text: 'Archivo', ground: [9, 12, 14], hex: '#090c0e' },
+  editorial: { name: 'editorial direction', fonts: ['Inter Tight', 'IBM Plex Mono'], text: 'Inter Tight', ground: [11, 11, 11], hex: '#0b0b0b' },
+};
+const profileOf = pg => EDITORIAL.includes(pg) ? 'editorial' : 'instrument';
 const rows = {}; let fails = 0;
 // group repeats by rule + element tag/class, keep the first text as the example
 const add = (pg, lvl, msg) => { const k = `${lvl} ${msg.replace(/ "[^"]*"$/, '')}`; (rows[pg] ||= new Map()); if (lvl === 'FAIL' && !rows[pg].has(k)) fails++; rows[pg].set(k, (rows[pg].get(k) || 0) + 1); };
 const headers = {}, hstyle = {};
-const FONTS = ['Barlow Condensed', 'IBM Plex Mono', 'IBM Plex Sans'];
+// Instrument fonts: alican picked the heavy tight grotesk (Archivo) on 29 Nov 2026
 for (const [key, o] of Object.entries(raw)) {
   const [pg, view] = key.split(' ');
   const allow = Object.entries(ALLOW).find(([p]) => pg.startsWith(p))?.[1] || {};
+  const P = PROFILES[profileOf(pg)], FONTS = P.fonts;
   const pb = rgb(o.page);
-  if (!pb || pb[0] !== 9 || pb[1] !== 12 || pb[2] !== 14) add(pg, 'FAIL', `page background ${o.page} (identity: ground #090c0e)`);
+  if (!pb || pb[0] !== P.ground[0] || pb[1] !== P.ground[1] || pb[2] !== P.ground[2]) add(pg, 'FAIL', `page background ${o.page} (${P.name}: ground ${P.hex})`);
   if (o.header) {
-    (headers[view] ||= {})[pg] = `${o.nav.join(' | ')} :: logo at ${o.header.logoX}%`;
-    (hstyle[view] ||= {})[pg] = `nav ${o.header.nav}`;
+    // headers are compared inside one profile: the editorial pages share one header, the Instrument pages another
+    const grp = `${view} ${profileOf(pg)}`;
+    (headers[grp] ||= {})[pg] = `${o.nav.join(' | ')} :: logo at ${o.header.logoX}%`;
+    (hstyle[grp] ||= {})[pg] = `nav ${o.header.nav}`;
   }
   for (const t of o.text) {
     if (!FONTS.includes(t.fam) && !(allow.fonts || []).includes(t.fam)) add(pg, 'FAIL', `font ${t.fam}: ${t.el}`);
     // SVG text sizes are in drawing units, so SVG labels are skipped
-    if (t.fam === 'IBM Plex Mono' && t.fs > 13 && !/^(text|tspan)/.test(t.el)) add(pg, 'FAIL', `Plex Mono at ${t.fs}px (identity: mono is for data and labels, 13px at most; reading text is Plex Sans): ${t.el}`);
+    if (t.fam === 'IBM Plex Mono' && t.fs > 13 && !/^(text|tspan)/.test(t.el)) add(pg, 'FAIL', `Plex Mono at ${t.fs}px (identity: mono is for data and labels, 13px at most; reading text is ${P.text}): ${t.el}`);
     const drawingRed = t.col === 'rgb(150, 40, 28)' && /^(text|tspan)/.test(t.el);  // dimension red on SVG drawings
     const onLight = t.bg && lightBg(t.bg);
     if (onLight) { if (!darkInk(t.col) && !drawingRed) add(pg, 'FAIL', `text colour ${t.col} on a light plate (needs dark ink there): ${t.el}`); }
@@ -150,7 +164,7 @@ for (const [key, o] of Object.entries(raw)) {
 // buttons never jump sides between pages), with the same type. Positions are compared to "/" when it was audited.
 for (const [view, hs] of Object.entries(headers)) {
   const count = {}; for (const h of Object.values(hs)) count[h] = (count[h] || 0) + 1;
-  const std = hs['/'] || Object.entries(count).sort((x, y) => y[1] - x[1])[0]?.[0];
+  const std = (view.endsWith(' editorial') ? hs['/'] : null) || Object.entries(count).sort((x, y) => y[1] - x[1])[0]?.[0];
   const near = (h) => { const [n1, l1] = h.split(' :: '), [n2, l2] = std.split(' :: ');
     const A = n1.split(' | ').filter(Boolean), B = n2.split(' | ').filter(Boolean); if (A.length !== B.length || l1 !== l2) return false;
     return A.every((x, i) => { const [w1, p1] = x.split('@'), [w2, p2] = B[i].split('@'); return w1 === w2 && Math.abs(p1 - p2) <= 1; }); };
